@@ -35,15 +35,28 @@ remote=$(jq -r '[.[] | select(.type=="REMOTE" and .packageType=="Maven")] | .[0]
 virtual=$(jq -r '[.[] | select(.type=="VIRTUAL" and .packageType=="Maven")] | .[0].key // empty' /tmp/repos.json)
 : "${localRepo:?Нет local}"
 echo "Стенд OSS: local=$localRepo, remote=$remote, virtual=$virtual"
-sed -i "s|myapp-local|$localRepo|g;s|myapp-dev-local|$localRepo/dev|g;s|myapp-prod-local|$localRepo/prod|g" common.sh setup.sh pro*/*.sh
+sed -i "s|myapp-local|$localRepo|g;s|myapp-dev-local|libs-snapshot-local|g;s|myapp-prod-local|libs-release-local|g" common.sh setup.sh pro*/*.sh
 if [[ -n $remote && -n $virtual ]]; then
   sed -i "s|maven-central|$remote|g;s|myapp-all|$virtual|g" pro0[67]*/*.sh
 fi
-# Создание пользователя и разрешения без изменения репозиториев.
-sed '/^for name /,/^put repositories\/myapp-all/d' setup.sh > permissions.sh
-if ! bash permissions.sh; then
-  echo '::warning::Для pro04 требуется настройка прав в интерфейсе OSS'
+# Проверка учётной записи средствами JFrog Access на одноразовом стенде.
+access() {
+  api --fail-with-body -H 'Content-Type: application/json' -X POST -d "$2" "http://localhost:8082/access/api/v2/$1"
+}
+user=$(jq -cn --arg p "$DEV_PASSWORD" '{username:"developer",email:"dev@example.com",password:$p,admin:false}')
+permission=$(jq -cn --arg repo "$localRepo" '{name:"myapp-dev",resources:{artifact:{actions:{users:{developer:["READ","WRITE"]}},targets:[{name:$repo,include_patterns:["**"]}]}}}')
+if access users "$user" && access permissions "$permission"; then
+  echo 'Проверяем разрешения developer'
+else
+  echo
+  echo '::warning::Pro04 требует ручного создания developer в интерфейсе OSS'
   sed -i '/^bash pro04/d' run.sh
 fi
-sed -i 's/^bash pro06.*/& || echo "::warning::Проверьте доступ к Maven Central"/;s/^bash pro07.*/& || echo "::warning::Проверьте состав Maven virtual"/' run.sh
+# Сохраняем результаты в сводке запуска.
+echo 'Dev = libs-snapshot-local, prod = libs-release-local'
 bash run.sh |& tee results.txt
+{
+  echo '### Результаты стенда OSS'
+  echo '    Локальные хранилища: libs-snapshot-local и libs-release-local'
+  sed 's/^/    /' results.txt
+} >> "$GITHUB_STEP_SUMMARY"
