@@ -40,8 +40,13 @@ if [[ -n $remote && -n $virtual ]]; then
   sed -i "s|maven-central|$remote|g;s|myapp-all|$virtual|g" pro0[67]*/*.sh
 fi
 # Проверка учётной записи средствами JFrog Access на одноразовом стенде.
+for i in {1..40}; do
+  if curl -fs http://localhost:8082/router/api/v1/system/health >/dev/null; then break; fi
+  sleep 3
+done
 access() {
-  api --fail-with-body -H 'Content-Type: application/json' -X POST -d "$2" "http://localhost:8082/access/api/v2/$1"
+  echo "Настройка $1"
+  api --retry 5 --retry-delay 4 --fail-with-body -H 'Content-Type: application/json' -X POST -d "$2" "http://localhost:8082/access/api/v2/$1"
 }
 user=$(jq -cn --arg p "$DEV_PASSWORD" '{username:"developer",email:"dev@example.com",password:$p,admin:false}')
 permission=$(jq -cn --arg repo "$localRepo" '{name:"myapp-dev",resources:{artifact:{actions:{users:{developer:["READ","WRITE"]}},targets:[{name:$repo,include_patterns:["**"]}]}}}')
@@ -60,3 +65,20 @@ bash run.sh |& tee results.txt
   echo '    Локальные хранилища: libs-snapshot-local и libs-release-local'
   sed 's/^/    /' results.txt
 } >> "$GITHUB_STEP_SUMMARY"
+
+# Снимок каталога Artifactory с кэшированным JUnit в браузере.
+python - <<'PY'
+from playwright.sync_api import sync_playwright
+from os import environ
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path='/usr/bin/google-chrome')
+    page = browser.new_page(http_credentials={'username':'admin','password':environ['ART_PASSWORD']},viewport={'width':1100,'height':600})
+    url = 'http://localhost:8081/artifactory/maven-remote-cache/junit/junit/4.13.2/'
+    page.goto(url)
+    if 'junit-4.13.2.jar' not in page.locator('body').inner_text():
+        page.goto(url.replace('/artifactory/', '/artifactory/api/storage/'))
+    if 'junit-4.13.2.jar' in page.locator('body').inner_text():
+        page.screenshot(path=environ['GITHUB_WORKSPACE']+'/cache.png', full_page=True)
+        print('Сохранён снимок каталога кэша')
+    browser.close()
+PY
