@@ -1,0 +1,5 @@
+.env
+.netrc
+*.tar.gz
+deploy/
+__pycache__/

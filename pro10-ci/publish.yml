@@ -1,0 +1,32 @@
+name: publish
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Упаковать приложение
+        run: |
+          cp -r pro02-publish/myapp myapp
+          echo "$GITHUB_RUN_NUMBER" > myapp/VERSION
+          tar -czf "myapp-$GITHUB_RUN_NUMBER.tar.gz" -C myapp .
+      - name: Загрузить в Artifactory
+        env:
+          ART_URL: ${{ secrets.ART_URL }}
+          ART_USER: ${{ secrets.ART_USER }}
+          ART_PASSWORD: ${{ secrets.ART_PASSWORD }}
+        run: |
+          if [[ -z "$ART_URL" ]]; then
+            echo "Общий стенд не задан. Проверка на локальном стенде выполняется отдельно."
+            exit 0
+          fi
+          file=myapp-$GITHUB_RUN_NUMBER.tar.gz
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -u "$ART_USER:$ART_PASSWORD" \
+            -T "$file" "${ART_URL%/}/myapp-local/myapp/$GITHUB_RUN_NUMBER/$file")
+          [[ $code == 201 ]] || { echo "Ошибка HTTP $code"; exit 1; }
+          echo "Опубликовано, HTTP $code"
