@@ -44,9 +44,12 @@ for i in {1..40}; do
   if curl -fs http://localhost:8082/router/api/v1/system/health >/dev/null; then break; fi
   sleep 3
 done
+token=$(api -f -X POST http://localhost:8082/access/api/v1/tokens -d 'username=admin&scope=applied-permissions/user&expires_in=300' | jq -er .access_token) || token=''
+if [[ -n $token ]]; then echo "::add-mask::$token"; fi
 access() {
+  [[ -n $token ]] || return 1
   echo "Настройка $1"
-  api --retry 5 --retry-delay 4 --fail-with-body -H 'Content-Type: application/json' -X POST -d "$2" "http://localhost:8082/access/api/v2/$1"
+  curl -sS -H "Authorization: Bearer $token" --retry 5 --retry-delay 4 --fail-with-body -H 'Content-Type: application/json' -X POST -d "$2" "http://localhost:8082/access/api/v2/$1"
 }
 user=$(jq -cn --arg p "$DEV_PASSWORD" '{username:"developer",email:"dev@example.com",password:$p,admin:false}')
 permission=$(jq -cn --arg repo "$localRepo" '{name:"myapp-dev",resources:{artifact:{actions:{users:{developer:["READ","WRITE"]}},targets:[{name:$repo,include_patterns:["**"]}]}}}')
@@ -55,8 +58,9 @@ if access users "$user" && access permissions "$permission"; then
 else
   echo
   echo '::warning::Pro04 требует ручного создания developer в интерфейсе OSS'
-  sed -i '/^bash pro04/d' run.sh
+  sed -i 's|^bash pro04.*|echo "Права не проверены на этом стенде"|' run.sh
 fi
+unset token
 # Сохраняем результаты в сводке запуска.
 echo 'Dev = libs-snapshot-local, prod = libs-release-local'
 bash run.sh |& tee results.txt
