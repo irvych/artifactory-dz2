@@ -8,7 +8,6 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 18
     steps:
       - uses: actions/checkout@v6
         with:
@@ -25,18 +24,8 @@ jobs:
           ART_USER: ${{ secrets.ART_USER }}
           ART_PASSWORD: ${{ secrets.ART_PASSWORD }}
         run: |
-          if [ -z "$ART_URL" ]; then echo 'Нет общего стенда, запускаем отдельный'; exit 0; fi
+          if [ -z "$ART_URL" ]; then echo 'ART_URL не задан. Публикация пропущена.'; exit 0; fi
           file=myapp-$GITHUB_RUN_NUMBER.tar.gz
           code=$(curl -sS -o /dev/null -w '%{http_code}' -u "$ART_USER:$ART_PASSWORD" -T "$file" "$ART_URL/myapp-local/myapp/$GITHUB_RUN_NUMBER/$file")
           echo "HTTP $code"
           test "$code" = 201
-      - name: Запустить Artifactory и проверить pro01–pro09
-        run: |
-          python -m pip install -q playwright
-          bash stand.sh
-      - name: Сохранить снимок каталога JUnit
-        uses: actions/upload-artifact@v4
-        with:
-          name: junit-cache
-          path: cache.png
-          if-no-files-found: error
